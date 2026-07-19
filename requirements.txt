@@ -1,0 +1,7 @@
+fastapi
+uvicorn[standard]
+sqlmodel
+python-jose[cryptography]
+argon2-cffi
+python-dotenv
+python-multipart

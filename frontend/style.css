@@ -1,0 +1,167 @@
+/* style.css */
+
+/* ─── BASE ─────────────────────────────────────── */
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: sans-serif;
+  background-color: #f5f5f5;
+  color: #1a1a1a;
+  min-height: 100vh;
+}
+
+
+/* ─── HEADER ────────────────────────────────────── */
+
+header {
+  background-color: #1a1a1a;
+  color: #f5f5f5;
+  padding: 1.5rem;
+  text-align: center;
+  letter-spacing: 0.1em;
+}
+
+
+/* ─── MAIN ──────────────────────────────────────── */
+
+main {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+
+/* ─── SECTIONS ──────────────────────────────────── */
+/*
+  Toutes les sections sont cachées par défaut.
+  Le JS ajoute la classe "active" sur celle à afficher.
+*/
+
+section {
+  display: none;
+}
+
+section.active {
+  display: block;
+}
+
+
+/* ─── SECTION LOADING ───────────────────────────── */
+
+#loading p {
+  text-align: center;
+  color: #888;
+  margin-top: 3rem;
+}
+
+
+/* ─── SECTION SLOTS ─────────────────────────────── */
+
+#slots h2 {
+  margin-bottom: 1rem;
+}
+
+/* Chaque créneau sera une carte injectée par le JS */
+.slot-card {
+  background-color: #fff;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  padding: 1rem;
+  margin-bottom: 0.75rem;
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+
+.slot-card:hover {
+  border-color: #1a1a1a;
+}
+
+.slot-card .slot-date {
+  font-weight: bold;
+  margin-bottom: 0.25rem;
+}
+
+.slot-card .slot-time {
+  color: #555;
+  font-size: 0.9rem;
+}
+
+
+/* ─── SECTION FORM ──────────────────────────────── */
+
+#form h2 {
+  margin-bottom: 0.5rem;
+}
+
+/* Le créneau sélectionné affiché au dessus du formulaire */
+#selected-slot {
+  background-color: #e8e8e8;
+  border-radius: 6px;
+  padding: 0.75rem;
+  margin-bottom: 1.25rem;
+  font-size: 0.9rem;
+  color: #444;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+input {
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  font-size: 1rem;
+  background-color: #fff;
+  color: #1a1a1a;
+}
+
+input:focus {
+  outline: none;
+  border-color: #1a1a1a;
+}
+
+button[type="submit"] {
+  width: 100%;
+  padding: 0.9rem;
+  background-color: #1a1a1a;
+  color: #f5f5f5;
+  border: none;
+  border-radius: 6px;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+button[type="submit"]:hover {
+  background-color: #333;
+}
+
+
+/* ─── MESSAGE DE CONFIRMATION ───────────────────── */
+/*
+  Affiché par le JS après une réservation réussie,
+  à la place du formulaire.
+*/
+
+#confirmation {
+  display: none;
+  text-align: center;
+  margin-top: 3rem;
+}
+
+#confirmation h2 {
+  margin-bottom: 0.75rem;
+}
+
+#confirmation p {
+  color: #555;
+}

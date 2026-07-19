@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang='fr'>
+<head>
+    <meta charset='utf-8'>
+    <meta name='viewport' content='width=device-width, initial-scale=1'>
+    <title>Djims Barber | Réserver un rendez-vous</title>
+    <link rel='stylesheet' href='style.css'>
+</head>
+
+<body>
+    <header>
+        <h1>Djims Barber</h1>
+    </header>
+
+
+    <main class="Djims">
+        <section id="loading">
+            <p>Chargement...</p>
+        </section>
+
+        <section id="slots">
+            <h2>Choisissez un créneau</h2>
+            <div id="slots-list"></div>
+        </section>
+
+        <section id="form">
+            <h2>Vos Informations</h2>
+            <p id="selected-slot"></p>
+            <form id="reservation-form">
+                <input type="text" id="first-name" placeholder="Prénom" required>
+                <input type="text" id="last-name" placeholder="Nom" required>
+                <input type="tel" id="phone" placeholder="Téléphone" required>
+                <input type="email" id="email" placeholder="Email (optionnel)">
+                <button type="submit">Confirmer le rendez-vous</button>
+            </form>
+        </section>
+
+        <section id="confirmation">
+            <h2>Rendez-vous confirmé</h2>
+            <p>Vous recevrez un email de confirmation.</p>
+        </section>
+    </main>
+
+
+    
+    <script src="client.js"></script>
+</body>
+</html>
