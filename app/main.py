@@ -1,6 +1,7 @@
 # app/main.py
 
 import logging
+import os
 from contextlib import asynccontextmanager
 from datetime import date, time
 from typing import List, Optional
@@ -54,10 +55,11 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 
-# CORS -- en prod, remplacer par l'URL réelle du frontend
+# CORS -- en dev: localhost5500, en prod: variable d'environnement CORS_ORIGI
+cors_origin = os.getenv("CORS_ORIGIN", "http://localhost:5500")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5500"],
+    allow_origins=[cors_origin],
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
