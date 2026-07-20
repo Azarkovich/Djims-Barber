@@ -23,7 +23,7 @@ from app.notifications import notify_new_reservation
 from app.reminders import send_reminders
 
 
-# Audit log -- chaque action sensible est écrite dans audit.log
+# Audit log — chaque action sensible est écrite dans audit.log
 audit_logger = logging.getLogger("audit")
 audit_logger.setLevel(logging.INFO)
 handler = logging.FileHandler("audit.log")
@@ -31,7 +31,7 @@ handler.setFormatter(logging.Formatter("%(asctime)s | %(message)s"))
 audit_logger.addHandler(handler)
 
 
-# Rate limiting -- identifie chaque client par son adresse IP
+# Rate limiting — identifie chaque client par son adresse IP
 limiter = Limiter(key_func=get_remote_address)
 
 
@@ -55,7 +55,7 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 
-# CORS -- en dev: localhost5500, en prod: variable d'environnement CORS_ORIGI
+# CORS — en dev : localhost:5500, en prod : variable d'environnement CORS_ORIGIN
 cors_origin = os.getenv("CORS_ORIGIN", "http://localhost:5500")
 app.add_middleware(
     CORSMiddleware,
@@ -71,9 +71,12 @@ async def add_security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Content-Security-Policy"] = "default-src 'self'"
     response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    # CSP exclue sur /docs et /redoc — Swagger charge ses assets depuis cdn.jsdelivr.net
+    docs_paths = ("/docs", "/redoc", "/openapi.json")
+    if not any(request.url.path.startswith(p) for p in docs_paths):
+        response.headers["Content-Security-Policy"] = "default-src 'self'"
     return response
 
 
