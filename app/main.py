@@ -118,11 +118,10 @@ class AdminCreate(BaseModel):
 @app.post("/admin/register", tags=["Admin"])
 @limiter.limit("2/minute")
 def register_admin(request: Request, data: AdminCreate, session: Session = Depends(get_session)):
-    """Création du compte admin — à désactiver après premier usage."""
-    existing = session.exec(select(Admin).where(Admin.username == data.username)).first()
-    if existing:
-        raise HTTPException(status_code=400, detail="Nom d'utilisateur déjà pris")
-
+    if os.getenv("REGISTER_ENABLED", "true").lower() != "true":
+        raise HTTPException(status_code=403, detail="Route désactivée")
+    
+    
     admin = Admin(username=data.username, hashed_password=hash_password(data.password))
     session.add(admin)
     session.commit()
