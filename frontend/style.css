@@ -37,10 +37,6 @@ main {
 
 
 /* ─── SECTIONS ──────────────────────────────────── */
-/*
-  Toutes les sections sont cachées par défaut.
-  Le JS ajoute la classe "active" sur celle à afficher.
-*/
 
 section {
   display: none;
@@ -152,8 +148,7 @@ button[type="submit"]:hover {
   à la place du formulaire.
 */
 
-#confirmation {
-  display: none;
+#confirmation.active {
   text-align: center;
   margin-top: 3rem;
 }
@@ -164,4 +159,111 @@ button[type="submit"]:hover {
 
 #confirmation p {
   color: #555;
+}
+
+
+/* En-tête de section avec bouton déconnexion aligné à droite */
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.section-header h2 {
+  margin-bottom: 0;
+}
+
+/* Cartes admin (réservations + créneaux) */
+.admin-card {
+  background-color: #fff;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  padding: 1rem;
+  margin-bottom: 0.75rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+/* Créneau déjà réservé : fond légèrement différent */
+.card-booked {
+  background-color: #f0f0f0;
+  border-color: #ccc;
+}
+
+.card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.card-name {
+  font-weight: bold;
+}
+
+.card-phone,
+.card-date,
+.card-time {
+  font-size: 0.9rem;
+  color: #555;
+}
+
+.card-status {
+  font-size: 0.8rem;
+  color: #888;
+}
+
+/* Bouton secondaire (déconnexion) */
+.btn-secondary {
+  padding: 0.5rem 1rem;
+  background-color: transparent;
+  border: 1px solid #1a1a1a;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.btn-secondary:hover {
+  background-color: #1a1a1a;
+  color: #f5f5f5;
+}
+
+/* Bouton danger (supprimer, annuler) */
+.btn-danger {
+  padding: 0.5rem 1rem;
+  background-color: transparent;
+  border: 1px solid #c0392b;
+  color: #c0392b;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.btn-danger:hover {
+  background-color: #c0392b;
+  color: #fff;
+}
+
+/* Messages d'erreur */
+.error {
+  color: #c0392b;
+  font-size: 0.9rem;
+  margin-top: 0.5rem;
+}
+
+/* Message vide */
+.empty {
+  color: #888;
+  font-size: 0.9rem;
+}
+
+/* Espacement entre les blocs du dashboard */
+#dashboard h2 {
+  margin-top: 2rem;
+  margin-bottom: 1rem;
 }

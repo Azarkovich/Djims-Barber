@@ -1,7 +1,16 @@
-fastapi
-uvicorn[standard]
-sqlmodel
-python-jose[cryptography]
-argon2-cffi
-python-dotenv
-python-multipart
+# Production
+fastapi==0.139.2
+sqlmodel==0.0.39
+uvicorn[standard]==0.51.0
+python-jose[cryptography]==3.5.0
+argon2-cffi==25.1.0
+python-dotenv==1.2.2
+python-multipart==0.0.32
+slowapi==0.1.10
+pydantic==2.13.4
+apscheduler
+sib-api-v3-sdk
+
+# Tests uniquement
+pytest==9.1.1
+httpx2==2.7.0

@@ -1,22 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr">
 <head>
-  - même meta que index.html
-  - title "Djims — Administration"
-  - lien vers style.css
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mad Administration</title>
+  <link rel="stylesheet" href="style.css">
+</head>
 
 <body>
   <header>
-    <h1>Djims Admin</h1>
+    <h1>Mad Barber Admin</h1>
+  </header>
 
   <main>
+
+    <!-- État 1 : Djimmy non connecté -->
     <section id="login">
       <h2>Connexion</h2>
       <form id="login-form">
-        - input username
-        - input password
-        - button submit "Se connecter"
+        <input type="text" id="username" placeholder="Nom d'utilisateur" required>
+        <input type="password" id="password" placeholder="Mot de passe" required>
+        <button type="submit">Se connecter</button>
+      </form>
+      <p id="login-error" class="error"></p>
+    </section>
 
+    <!-- État 2 : Dashboard (après connexion) -->
     <section id="dashboard">
-      <h2>Réservations</h2>
+
+      <div class="section-header">
+        <h2>Réservations à venir</h2>
+        <button id="logout-btn" class="btn-secondary">Déconnexion</button>
+      </div>
       <div id="reservations-list"></div>
 
       <h2>Créneaux</h2>
@@ -24,9 +39,17 @@
 
       <h2>Ajouter un créneau</h2>
       <form id="slot-form">
-        - input date
-        - input heure début
-        - input heure fin
-        - button submit "Créer"
+        <input type="date" id="slot-date" required>
+        <input type="time" id="slot-start" required>
+        <input type="time" id="slot-end" required>
+        <button type="submit">Créer le créneau</button>
+      </form>
+      <p id="slot-error" class="error"></p>
 
-  <script src="admin.js">
+    </section>
+
+  </main>
+
+  <script src="admin.js"></script>
+</body>
+</html>

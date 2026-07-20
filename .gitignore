@@ -1,5 +1,22 @@
-
+# Secrets
 .env
+
+# Environnements virtuels
 .venv/
-__pycache__/
+v/
+
+# Base de données locale
 *.db
+
+# Logs
+*.log
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Fichiers système
+.DS_Store
+Thumbs.db

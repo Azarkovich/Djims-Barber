@@ -21,8 +21,8 @@ function showSection(id) {
 // ─── CHARGEMENT DES CRÉNEAUX ─────────────────────────
 /*
   Appelle GET /slots sur l'API.
-  Si ça réussit → affiche les cartes.
-  Si ça échoue → affiche un message d'erreur dans #slots-list.
+  Si ça réussit, affiche les cartes.
+  Si ça échoue, affiche un message d'erreur dans #slots-list.
 */
 async function loadSlots() {
   showSection("loading")
@@ -62,7 +62,7 @@ function renderSlots(slots) {
   }
 
   slots.forEach(slot => {
-    // Formatte la date : "2026-06-10" → "mercredi 10 juin 2026"
+    // Formatte la date : "mercredi 10 juin 2026"
     const date = new Date(slot.date + "T00:00:00")
     const dateStr = date.toLocaleDateString("fr-FR", {
       weekday: "long",
@@ -71,7 +71,7 @@ function renderSlots(slots) {
       year: "numeric"
     })
 
-    // Formatte l'heure : "10:00:00" → "10h00"
+    // Formatte l'heure : "10h00"
     const start = slot.start_time.slice(0, 5).replace(":", "h")
     const end = slot.end_time.slice(0, 5).replace(":", "h")
 
@@ -99,11 +99,7 @@ function renderSlots(slots) {
 
 
 // ─── SOUMISSION DU FORMULAIRE ────────────────────────
-/*
-  Écoute le submit du formulaire.
-  e.preventDefault() empêche le rechargement de la page (comportement HTML par défaut).
-  Envoie POST /reservations avec les données du client.
-*/
+
 document.getElementById("reservation-form").addEventListener("submit", async (e) => {
   e.preventDefault()
 
@@ -116,7 +112,7 @@ document.getElementById("reservation-form").addEventListener("submit", async (e)
     first_name: document.getElementById("first-name").value.trim(),
     last_name: document.getElementById("last-name").value.trim(),
     phone: document.getElementById("phone").value.trim(),
-    email: document.getElementById("email").value.trim() || null,
+    email: document.getElementById("email").value.trim(),
   }
 
   try {
@@ -131,7 +127,7 @@ document.getElementById("reservation-form").addEventListener("submit", async (e)
       throw new Error(error.detail || "Erreur lors de la réservation")
     }
 
-    // Réservation confirmée → on bascule vers la section confirmation
+    // Réservation confirmée 
     showSection("confirmation")
 
   } catch (error) {

@@ -1,59 +1,99 @@
 # app/main.py
 
-
-# ----- IMPORTS ----- 
+import logging
+from contextlib import asynccontextmanager
 from datetime import date, time
 from typing import List, Optional
-from fastapi import FastAPI, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordRequestForm
+
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 from sqlmodel import Session, select
 
+from app.auth import create_access_token, get_current_admin, hash_password, verify_password
 from app.database import create_db_and_tables, get_session
-from app.models import Admin, TimeSlot, Reservation
-from app.auth import hash_password, verify_password, create_access_token, get_current_admin
+from app.models import Admin, Reservation, TimeSlot
 from app.notifications import notify_new_reservation
+from app.reminders import send_reminders
 
-app = FastAPI(title="Djims API")
 
+# Audit log -- chaque action sensible est écrite dans audit.log
+audit_logger = logging.getLogger("audit")
+audit_logger.setLevel(logging.INFO)
+handler = logging.FileHandler("audit.log")
+handler.setFormatter(logging.Formatter("%(asctime)s | %(message)s"))
+audit_logger.addHandler(handler)
+
+
+# Rate limiting -- identifie chaque client par son adresse IP
+limiter = Limiter(key_func=get_remote_address)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Démarrage
+    create_db_and_tables()
+
+    scheduler = AsyncIOScheduler()
+    scheduler.add_job(send_reminders, trigger="cron", hour=8, minute=0)
+    scheduler.start()
+
+    yield
+
+    # Arrêt propre
+    scheduler.shutdown()
+
+
+app = FastAPI(title="Djims API", lifespan=lifespan)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+# CORS -- en prod, remplacer par l'URL réelle du frontend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # À restreindre en production
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=["http://localhost:5500"],
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 
-@app.on_event("startup")
-def on_startup():
-    create_db_and_tables()
+# Headers de sécurité sur chaque réponse
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = "default-src 'self'"
+    response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
 
 
-# ─────────────────────────────────────────────
-# Schémas Pydantic (validation des entrées/sorties)
-# ─────────────────────────────────────────────
-
+# Schémas Pydantic
 class TimeSlotCreate(BaseModel):
     date: date
-    start_time: str  # format "HH:MM"
+    start_time: str
     end_time: str
-
 
 class TimeSlotRead(BaseModel):
     id: int
     date: date
-    start_time: time  
-    end_time: time   
+    start_time: time
+    end_time: time
     is_available: bool
 
-    
 class ReservationCreate(BaseModel):
     slot_id: int
     first_name: str
     last_name: str
     phone: str
-    email: Optional[str] = None  # optionnel pour les notifications
+    email: Optional[str] = None
 
 class ReservationRead(BaseModel):
     id: int
@@ -68,13 +108,12 @@ class AdminCreate(BaseModel):
     password: str
 
 
-# ─────────────────────────────────────────────
 # Auth admin
-# ─────────────────────────────────────────────
 
 @app.post("/admin/register", tags=["Admin"])
-def register_admin(data: AdminCreate, session: Session = Depends(get_session)):
-    """Création du compte admin (à désactiver après premier usage)."""
+@limiter.limit("2/minute")
+def register_admin(request: Request, data: AdminCreate, session: Session = Depends(get_session)):
+    """Création du compte admin — à désactiver après premier usage."""
     existing = session.exec(select(Admin).where(Admin.username == data.username)).first()
     if existing:
         raise HTTPException(status_code=400, detail="Nom d'utilisateur déjà pris")
@@ -82,32 +121,36 @@ def register_admin(data: AdminCreate, session: Session = Depends(get_session)):
     admin = Admin(username=data.username, hashed_password=hash_password(data.password))
     session.add(admin)
     session.commit()
+
+    audit_logger.info(f"REGISTER | username={data.username} | ip={request.client.host}")
     return {"message": "Compte admin créé"}
 
 
 @app.post("/admin/login", tags=["Admin"])
-def login(form: OAuth2PasswordRequestForm = Depends(), session: Session = Depends(get_session)):
-    """Authentification admin, retourne un JWT."""
+@limiter.limit("5/minute")
+def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), session: Session = Depends(get_session)):
+    """Authentification admin — retourne un JWT."""
     admin = session.exec(select(Admin).where(Admin.username == form.username)).first()
+
     if not admin or not verify_password(form.password, admin.hashed_password):
+        audit_logger.info(f"LOGIN_FAILED | username={form.username} | ip={request.client.host}")
         raise HTTPException(status_code=401, detail="Identifiants incorrects")
 
     token = create_access_token(data={"sub": admin.username})
+    audit_logger.info(f"LOGIN_OK | username={form.username} | ip={request.client.host}")
     return {"access_token": token, "token_type": "bearer"}
 
 
-# ─────────────────────────────────────────────
 # Créneaux (admin)
-# ─────────────────────────────────────────────
 
 @app.post("/admin/slots", tags=["Admin - Créneaux"])
 def create_slot(
+    request: Request,
     data: TimeSlotCreate,
     session: Session = Depends(get_session),
-    _: Admin = Depends(get_current_admin)
+    current_admin: Admin = Depends(get_current_admin)
 ):
     """Crée un nouveau créneau (admin uniquement)."""
-    from datetime import time
     start = time.fromisoformat(data.start_time)
     end = time.fromisoformat(data.end_time)
 
@@ -118,14 +161,17 @@ def create_slot(
     session.add(slot)
     session.commit()
     session.refresh(slot)
+
+    audit_logger.info(f"SLOT_CREATED | date={data.date} {data.start_time}-{data.end_time} | admin={current_admin.username} | ip={request.client.host}")
     return slot
 
 
 @app.delete("/admin/slots/{slot_id}", tags=["Admin - Créneaux"])
 def delete_slot(
     slot_id: int,
+    request: Request,
     session: Session = Depends(get_session),
-    _: Admin = Depends(get_current_admin)
+    current_admin: Admin = Depends(get_current_admin)
 ):
     """Supprime un créneau (admin uniquement)."""
     slot = session.get(TimeSlot, slot_id)
@@ -134,6 +180,8 @@ def delete_slot(
 
     session.delete(slot)
     session.commit()
+
+    audit_logger.info(f"SLOT_DELETED | slot_id={slot_id} | admin={current_admin.username} | ip={request.client.host}")
     return {"message": "Créneau supprimé"}
 
 
@@ -158,8 +206,9 @@ def list_reservations(
 @app.delete("/admin/reservations/{reservation_id}", tags=["Admin - Réservations"])
 def cancel_reservation(
     reservation_id: int,
+    request: Request,
     session: Session = Depends(get_session),
-    _: Admin = Depends(get_current_admin)
+    current_admin: Admin = Depends(get_current_admin)
 ):
     """Annule une réservation et remet le créneau disponible."""
     reservation = session.get(Reservation, reservation_id)
@@ -173,27 +222,32 @@ def cancel_reservation(
 
     session.delete(reservation)
     session.commit()
+
+    audit_logger.info(f"RESERVATION_CANCELLED | reservation_id={reservation_id} | admin={current_admin.username} | ip={request.client.host}")
     return {"message": "Réservation annulée, créneau remis disponible"}
 
 
-# ─────────────────────────────────────────────
 # Routes publiques (clients)
-# ─────────────────────────────────────────────
 
 @app.get("/slots", tags=["Public"], response_model=List[TimeSlotRead])
 def list_available_slots(session: Session = Depends(get_session)):
     """Liste les créneaux disponibles (vue client)."""
-    slots = session.exec(
+    return session.exec(
         select(TimeSlot)
         .where(TimeSlot.is_available == True)
         .where(TimeSlot.date >= date.today())
         .order_by(TimeSlot.date, TimeSlot.start_time)
     ).all()
-    return slots
 
 
 @app.post("/reservations", tags=["Public"], status_code=201)
-def create_reservation(data: ReservationCreate, session: Session = Depends(get_session)):
+@limiter.limit("3/minute")
+def create_reservation(
+    request: Request,
+    data: ReservationCreate,
+    background_tasks: BackgroundTasks,
+    session: Session = Depends(get_session)
+):
     """Réserve un créneau disponible."""
     slot = session.get(TimeSlot, data.slot_id)
     if not slot:
@@ -208,16 +262,13 @@ def create_reservation(data: ReservationCreate, session: Session = Depends(get_s
         phone=data.phone.strip(),
     )
 
-    # Stocke l'email temporairement pour la notif (sans le persister)
-    reservation_with_email = reservation
-    reservation_with_email.__dict__["email"] = data.email
-
     slot.is_available = False
     session.add(slot)
     session.add(reservation)
     session.commit()
     session.refresh(reservation)
 
-    notify_new_reservation(reservation_with_email, slot)
+    background_tasks.add_task(notify_new_reservation, reservation, slot, data.email)
 
+    audit_logger.info(f"RESERVATION_CREATED | slot_id={data.slot_id} | client={data.first_name} {data.last_name} | ip={request.client.host}")
     return {"message": "Réservation confirmée", "reservation_id": reservation.id}

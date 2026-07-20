@@ -1,4 +1,5 @@
 # app/reminders.py
+
 # Ce script est destiné à être exécuté chaque jour via un cron job :
 # 0 8 * * * python -m app.reminders
 
