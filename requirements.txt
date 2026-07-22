@@ -1,15 +1,32 @@
-# Production
+# Web framework
 fastapi==0.139.2
-sqlmodel==0.0.39
 uvicorn[standard]==0.51.0
+pydantic==2.13.4
+python-multipart==0.0.32
+
+# Base de données
+sqlmodel==0.0.39
+psycopg2-binary
+
+# Authentification
 python-jose[cryptography]==3.5.0
 argon2-cffi==25.1.0
-python-dotenv==1.2.2
-python-multipart==0.0.32
+
+# Sécurité
 slowapi==0.1.10
-pydantic==2.13.4
+
+# Tâches planifiées
 apscheduler
+
+# Notifications
 sib-api-v3-sdk
+
+# Configuration
+python-dotenv==1.2.2
+
+# Tests
+pytest==9.1.1
+httpx2==2.7.0
 
 # Tests uniquement
 pytest==9.1.1
