@@ -5,6 +5,8 @@ import pytest
 
 os.environ["SECRET_KEY"] = "cle_de_test_suffisamment_longue_pour_jwt"
 os.environ["DATABASE_URL"] = "sqlite://"
+# La route register est fermée par défaut, les tests l'ouvrent explicitement
+os.environ["REGISTER_ENABLED"] = "true"
 
 from sqlmodel import SQLModel, Session, create_engine
 from sqlmodel.pool import StaticPool
