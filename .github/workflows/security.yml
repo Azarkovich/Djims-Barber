@@ -165,11 +165,14 @@ jobs:
             echo "Full HTML report: artifact **zap-report**."
           } >> "$GITHUB_STEP_SUMMARY"
 
-          HIGH=$(jq '[.site[].alerts[] | select(.riskcode == "3")] | length' "$REPORT")
-          MEDIUM=$(jq '[.site[].alerts[] | select(.riskcode == "2")] | length' "$REPORT")
+          # riskcode : 0 Info, 1 Low, 2 Medium, 3 High
+          jq -r '.site[].alerts[] | "[\(.riskdesc)] \(.name) x\(.count) (CWE-\(.cweid))"' "$REPORT"
 
-          jq -r '.site[].alerts[] | select(.riskcode == "2") | "::warning title=ZAP Medium::\(.name) (CWE-\(.cweid))"' "$REPORT"
-          jq -r '.site[].alerts[] | select(.riskcode == "3") | "::error title=ZAP High::\(.name) (CWE-\(.cweid))"' "$REPORT"
+          HIGH=$(jq '[.site[].alerts[] | select((.riskcode | tonumber) >= 3)] | length' "$REPORT")
+          MEDIUM=$(jq '[.site[].alerts[] | select((.riskcode | tonumber) == 2)] | length' "$REPORT")
+
+          jq -r '.site[].alerts[] | select((.riskcode | tonumber) == 2) | "::warning title=ZAP Medium::\(.name) (CWE-\(.cweid))"' "$REPORT"
+          jq -r '.site[].alerts[] | select((.riskcode | tonumber) >= 3) | "::error title=ZAP High::\(.name) (CWE-\(.cweid))"' "$REPORT"
 
           echo "High: $HIGH | Medium: $MEDIUM"
           if [ "$HIGH" -gt 0 ]; then
