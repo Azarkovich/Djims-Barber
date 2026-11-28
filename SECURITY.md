@@ -112,12 +112,41 @@ Les comportements de sécurité sont couverts par des tests automatisés dans `t
 - Rejet des tokens expirés
 - Rejet des tokens à signature falsifiée
 
+### Analyse dynamique (DAST) - OWASP ZAP
+
+Le workflow `.github/workflows/security.yml` lance un scan **OWASP ZAP** (API scan) à chaque push sur `master`, sur chaque pull request et chaque lundi.
+
+Déroulement :
+
+1. L'API est démarrée dans le runner GitHub Actions avec une vraie base PostgreSQL (container de service), comme en production
+2. `SECRET_KEY` et le mot de passe admin sont générés aléatoirement à chaque run et masqués dans les logs
+3. Un compte admin de scan est créé, ainsi que quelques créneaux, pour que ZAP teste la logique des routes et pas seulement des 404
+4. ZAP importe la spécification `/openapi.json` générée par FastAPI et attaque chaque route, **authentifié** avec le JWT admin (les routes `/admin/*` sont donc aussi couvertes)
+5. Une étape de contrôle lit le rapport JSON : une alerte **High** fait échouer le build, une alerte **Medium** apparaît en avertissement
+
+Le rapport HTML complet est disponible dans l'artefact `zap-report` de chaque run, et un résumé est affiché sur la page du run.
+
+Pendant le scan uniquement, le rate limiting est désactivé (`RATE_LIMIT_ENABLED=false`) : sinon ZAP ne recevrait que des réponses 429 sur les routes les plus sensibles. Le rate limiting lui-même reste vérifié par `tests/test_security.py`. La variable vaut `true` par défaut et n'est jamais définie en production.
+
+#### Premier scan et corrections
+
+| Constat | Source | Avant | Correction | Après |
+|---|---|---|---|---|
+| `POST /admin/slots` renvoie 500 sur une heure mal formée (CWE-388, CWE-550) | ZAP | `time.fromisoformat()` lève une `ValueError` non gérée | `start_time` / `end_time` typés `time` dans le schéma Pydantic | 422 avec message de validation |
+| `Cross-Origin-Resource-Policy` absent (CWE-693) | ZAP | En-tête non envoyé | `Cross-Origin-Resource-Policy: same-origin` | En-tête présent sur toutes les réponses |
+| `POST /admin/register` ouvert par défaut | Revue de code | Ouvert si `REGISTER_ENABLED` n'est pas défini | Valeur par défaut `false` (fail-safe) | 403 tant que la variable n'est pas explicitement à `true` |
+| Noms d'admin en double acceptés | Tests pytest | 200, deux comptes avec le même nom | Vérification avant insertion + `unique=True` sur `Admin.username` | 400 « Nom d'utilisateur déjà pris » |
+
+Les deux derniers constats ne relèvent pas du DAST : ce sont des failles de logique métier, sans comportement HTTP anormal. ZAP ne pouvait pas les voir, ce qui montre que le scan dynamique complète les tests et la revue de code sans les remplacer.
+
+Chaque correction est couverte par un test de non-régression (`test_create_slot_malformed_time`, `test_security_header_corp`, `test_register_closed_by_default`, `test_register_duplicate`).
+
 ---
 
 ## Points d'amélioration identifiés pour une version production
 
 - Migrer de SQLite vers PostgreSQL
 - Activer HTTPS avec un certificat TLS (Let's Encrypt)
-- Désactiver définitivement la route `POST /admin/register` après création du compte
+- Ajouter une migration (Alembic) pour appliquer la contrainte `unique` sur `admin.username` aux bases déjà créées
 - Mettre en place une rotation des logs d'audit (`logging.handlers.RotatingFileHandler`)
 - Ajouter une validation stricte du format de numéro de téléphone côté serveur

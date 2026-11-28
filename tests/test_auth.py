@@ -27,6 +27,16 @@ def test_register_duplicate(client: TestClient, admin):
     assert "déjà pris" in r.json()["detail"]
 
 
+def test_register_closed_by_default(client: TestClient, monkeypatch):
+    """Sans REGISTER_ENABLED explicite, la route register est fermée (fail-safe)."""
+    monkeypatch.delenv("REGISTER_ENABLED", raising=False)
+    r = client.post("/admin/register", json={
+        "username": "intrus",
+        "password": "motdepasse"
+    })
+    assert r.status_code == 403
+
+
 # ─── LOGIN ───────────────────────────────────────────────
 
 def test_login_success(client: TestClient, admin):

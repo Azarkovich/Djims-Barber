@@ -1,0 +1,184 @@
+# Pipeline de sécurité Mad Barber
+#
+# - tests : suite pytest (auth, rate limiting, créneaux, réservations)
+# - dast  : l'API est démarrée dans le runner avec un vrai PostgreSQL,
+#           puis scannée par OWASP ZAP (API scan, authentifié en admin)
+#
+# Les actions tierces sont épinglées par SHA de commit, pas par tag :
+# un tag peut être déplacé, un SHA non.
+
+name: Security CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1" # chaque lundi, pour détecter les nouvelles règles ZAP
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run tests
+        run: pytest -q
+
+  dast:
+    name: DAST (OWASP ZAP API scan)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: djims
+          POSTGRES_PASSWORD: djims_ci
+          POSTGRES_DB: djims
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U djims"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://djims:djims_ci@localhost:5432/djims
+      CORS_ORIGIN: http://localhost:5500
+      # Base jetable : on autorise la création du compte admin de scan
+      REGISTER_ENABLED: "true"
+      # Sinon ZAP ne reçoit que des 429 sur login, register et reservations
+      RATE_LIMIT_ENABLED: "false"
+      API_URL: http://localhost:8000
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Secrets générés à chaque run, jamais stockés : rien à faire fuiter
+      - name: Generate ephemeral secrets
+        run: |
+          SECRET_KEY=$(openssl rand -hex 32)
+          ADMIN_PASSWORD=$(openssl rand -hex 24)
+          echo "::add-mask::$SECRET_KEY"
+          echo "::add-mask::$ADMIN_PASSWORD"
+          echo "SECRET_KEY=$SECRET_KEY" >> "$GITHUB_ENV"
+          echo "ADMIN_PASSWORD=$ADMIN_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Start API
+        run: |
+          nohup uvicorn app.main:app --host 127.0.0.1 --port 8000 > uvicorn.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf "$API_URL/openapi.json" > /dev/null; then
+              echo "API up after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::API did not start"
+          cat uvicorn.log
+          exit 1
+
+      # Compte admin + quelques créneaux : sans données, ZAP ne fait que
+      # rebondir sur des 404 et ne teste pas la logique des routes
+      - name: Seed data and get admin token
+        run: |
+          curl -sf -X POST "$API_URL/admin/register" \
+            -H "Content-Type: application/json" \
+            -d "{\"username\":\"zap-admin\",\"password\":\"$ADMIN_PASSWORD\"}"
+          echo
+
+          TOKEN=$(curl -sf -X POST "$API_URL/admin/login" \
+            --data-urlencode "username=zap-admin" \
+            --data-urlencode "password=$ADMIN_PASSWORD" | jq -r .access_token)
+          if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
+            echo "::error::Admin login failed"
+            exit 1
+          fi
+          echo "::add-mask::$TOKEN"
+
+          for d in 3 4 5; do
+            curl -sf -X POST "$API_URL/admin/slots" \
+              -H "Authorization: Bearer $TOKEN" \
+              -H "Content-Type: application/json" \
+              -d "{\"date\":\"$(date -d "+$d days" +%F)\",\"start_time\":\"10:00\",\"end_time\":\"10:30\"}"
+            echo
+          done
+
+          # Lu par l'action ZAP et injecté dans chaque requête du scan
+          echo "ZAP_AUTH_HEADER_VALUE=Bearer $TOKEN" >> "$GITHUB_ENV"
+
+      - name: OWASP ZAP API scan
+        uses: zaproxy/action-api-scan@5158fe4d9d8fcc75ea204db81317cce7f9e5453d # v0.10.0
+        env:
+          ZAP_AUTH_HEADER: Authorization
+        with:
+          target: ${{ env.API_URL }}/openapi.json
+          format: openapi
+          # Le seuil de blocage est géré par l'étape suivante, pas par l'action
+          # (fail_action=true ferait échouer le build au moindre WARN)
+          fail_action: false
+          allow_issue_writing: false
+          artifact_name: zap-report
+
+      # Seuil de blocage : High = build rouge, Medium = avertissement visible
+      - name: DAST gate and summary
+        run: |
+          REPORT=report_json.json
+          if [ ! -f "$REPORT" ]; then
+            echo "::error::ZAP report not found"
+            exit 1
+          fi
+
+          {
+            echo "## OWASP ZAP - API scan"
+            echo
+            echo "| Risk | Alert | Instances | CWE |"
+            echo "|---|---|---|---|"
+            jq -r '[.site[].alerts[]] | sort_by(.riskcode | tonumber) | reverse | .[]
+                   | "| \(.riskdesc) | \(.name) | \(.count) | CWE-\(.cweid) |"' "$REPORT"
+            echo
+            echo "Full HTML report: artifact **zap-report**."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # riskcode : 0 Info, 1 Low, 2 Medium, 3 High
+          jq -r '.site[].alerts[] | "[\(.riskdesc)] \(.name) x\(.count) (CWE-\(.cweid))"' "$REPORT"
+
+          HIGH=$(jq '[.site[].alerts[] | select((.riskcode | tonumber) >= 3)] | length' "$REPORT")
+          MEDIUM=$(jq '[.site[].alerts[] | select((.riskcode | tonumber) == 2)] | length' "$REPORT")
+
+          jq -r '.site[].alerts[] | select((.riskcode | tonumber) == 2) | "::warning title=ZAP Medium::\(.name) (CWE-\(.cweid))"' "$REPORT"
+          jq -r '.site[].alerts[] | select((.riskcode | tonumber) >= 3) | "::error title=ZAP High::\(.name) (CWE-\(.cweid))"' "$REPORT"
+
+          echo "High: $HIGH | Medium: $MEDIUM"
+          if [ "$HIGH" -gt 0 ]; then
+            exit 1
+          fi
+
+      - name: API logs on failure
+        if: failure()
+        run: cat uvicorn.log

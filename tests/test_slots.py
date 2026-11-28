@@ -40,6 +40,20 @@ def test_create_slot_invalid_times(client: TestClient, auth_headers):
     assert "après l'heure de début" in r.json()["detail"]
 
 
+def test_create_slot_malformed_time(client: TestClient, auth_headers):
+    """Un format d'heure invalide est rejeté par la validation (422), pas un 500.
+
+    Régression trouvée par le scan OWASP ZAP : time.fromisoformat() levait
+    une ValueError non gérée.
+    """
+    r = client.post("/admin/slots", json={
+        "date": "2027-06-10",
+        "start_time": "ZAP",
+        "end_time": "11:00"
+    }, headers=auth_headers)
+    assert r.status_code == 422
+
+
 # ─── LISTE ───────────────────────────────────────────────
 
 def test_list_admin_slots(client: TestClient, auth_headers):

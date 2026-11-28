@@ -38,6 +38,12 @@ def test_security_header_referrer_policy(client: TestClient):
     assert "referrer-policy" in r.headers
 
 
+def test_security_header_corp(client: TestClient):
+    """Cross-Origin-Resource-Policy doit valoir same-origin (alerte ZAP 90004)."""
+    r = client.get("/slots")
+    assert r.headers.get("cross-origin-resource-policy") == "same-origin"
+
+
 def test_all_security_headers_on_admin_route(client: TestClient, auth_headers):
     """Les headers de sécurité sont aussi présents sur les routes admin."""
     r = client.get("/admin/slots", headers=auth_headers)

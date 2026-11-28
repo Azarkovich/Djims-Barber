@@ -40,6 +40,12 @@ async def lifespan(app: FastAPI):
     # Démarrage
     create_db_and_tables()
 
+    # Rate limiting actif par défaut. Seul le scan DAST en CI le désactive
+    # (RATE_LIMIT_ENABLED=false), sinon ZAP ne reçoit que des 429 sur
+    # /admin/login, /admin/register et /reservations. Le rate limiting
+    # lui-même reste couvert par tests/test_security.py.
+    limiter.enabled = os.getenv("RATE_LIMIT_ENABLED", "true").lower() == "true"
+
     scheduler = AsyncIOScheduler()
     scheduler.add_job(send_reminders, trigger="cron", hour=8, minute=0)
     scheduler.start()
@@ -73,6 +79,7 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
     # CSP exclue sur /docs et /redoc — Swagger charge ses assets depuis cdn.jsdelivr.net
     docs_paths = ("/docs", "/redoc", "/openapi.json")
     if not any(request.url.path.startswith(p) for p in docs_paths):
@@ -83,8 +90,8 @@ async def add_security_headers(request: Request, call_next):
 # Schémas Pydantic
 class TimeSlotCreate(BaseModel):
     date: date
-    start_time: str
-    end_time: str
+    start_time: time
+    end_time: time
 
 class TimeSlotRead(BaseModel):
     id: int
@@ -118,10 +125,15 @@ class AdminCreate(BaseModel):
 @app.post("/admin/register", tags=["Admin"])
 @limiter.limit("2/minute")
 def register_admin(request: Request, data: AdminCreate, session: Session = Depends(get_session)):
-    if os.getenv("REGISTER_ENABLED", "true").lower() != "true":
+    # Fermé par défaut : la route ne s'ouvre que si REGISTER_ENABLED=true
+    # est défini explicitement (fail-safe)
+    if os.getenv("REGISTER_ENABLED", "false").lower() != "true":
         raise HTTPException(status_code=403, detail="Route désactivée")
-    
-    
+
+    existing = session.exec(select(Admin).where(Admin.username == data.username)).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Nom d'utilisateur déjà pris")
+
     admin = Admin(username=data.username, hashed_password=hash_password(data.password))
     session.add(admin)
     session.commit()
@@ -155,8 +167,10 @@ def create_slot(
     current_admin: Admin = Depends(get_current_admin)
 ):
     """Crée un nouveau créneau (admin uniquement)."""
-    start = time.fromisoformat(data.start_time)
-    end = time.fromisoformat(data.end_time)
+    # start_time / end_time sont validés par Pydantic : un format invalide
+    # renvoie un 422 avant d'arriver ici (avant : ValueError non gérée, 500)
+    start = data.start_time
+    end = data.end_time
 
     if end <= start:
         raise HTTPException(status_code=400, detail="L'heure de fin doit être après l'heure de début")
