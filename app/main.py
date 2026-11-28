@@ -40,6 +40,12 @@ async def lifespan(app: FastAPI):
     # Démarrage
     create_db_and_tables()
 
+    # Rate limiting actif par défaut. Seul le scan DAST en CI le désactive
+    # (RATE_LIMIT_ENABLED=false), sinon ZAP ne reçoit que des 429 sur
+    # /admin/login, /admin/register et /reservations. Le rate limiting
+    # lui-même reste couvert par tests/test_security.py.
+    limiter.enabled = os.getenv("RATE_LIMIT_ENABLED", "true").lower() == "true"
+
     scheduler = AsyncIOScheduler()
     scheduler.add_job(send_reminders, trigger="cron", hour=8, minute=0)
     scheduler.start()

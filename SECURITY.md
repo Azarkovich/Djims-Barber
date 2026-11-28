@@ -112,6 +112,22 @@ Les comportements de sécurité sont couverts par des tests automatisés dans `t
 - Rejet des tokens expirés
 - Rejet des tokens à signature falsifiée
 
+### Analyse dynamique (DAST) - OWASP ZAP
+
+Le workflow `.github/workflows/security.yml` lance un scan **OWASP ZAP** (API scan) à chaque push sur `master`, sur chaque pull request et chaque lundi.
+
+Déroulement :
+
+1. L'API est démarrée dans le runner GitHub Actions avec une vraie base PostgreSQL (container de service), comme en production
+2. `SECRET_KEY` et le mot de passe admin sont générés aléatoirement à chaque run et masqués dans les logs
+3. Un compte admin de scan est créé, ainsi que quelques créneaux, pour que ZAP teste la logique des routes et pas seulement des 404
+4. ZAP importe la spécification `/openapi.json` générée par FastAPI et attaque chaque route, **authentifié** avec le JWT admin (les routes `/admin/*` sont donc aussi couvertes)
+5. Une étape de contrôle lit le rapport JSON : une alerte **High** fait échouer le build, une alerte **Medium** apparaît en avertissement
+
+Le rapport HTML complet est disponible dans l'artefact `zap-report` de chaque run, et un résumé est affiché sur la page du run.
+
+Pendant le scan uniquement, le rate limiting est désactivé (`RATE_LIMIT_ENABLED=false`) : sinon ZAP ne recevrait que des réponses 429 sur les routes les plus sensibles. Le rate limiting lui-même reste vérifié par `tests/test_security.py`. La variable vaut `true` par défaut et n'est jamais définie en production.
+
 ---
 
 ## Points d'amélioration identifiés pour une version production
